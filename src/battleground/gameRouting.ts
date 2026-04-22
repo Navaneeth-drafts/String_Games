@@ -13,7 +13,7 @@ export function contestGameToFrontendId(backendGame: string): string {
   return g
 }
 
-/** One Three.js “arena” per catalog game (names mirror Unity ML-Agents examples where applicable). */
+/** One 3D Simulation Layer "arena" per catalog game (names mirror Unity ML-Agents examples where applicable). */
 export type BattlegroundKind = (typeof GAMES)[number]['id']
 
 export function battlegroundKindForGame(frontendGameId: string): BattlegroundKind {

@@ -76,7 +76,7 @@ export function Arena() {
         subtitle={
           contestRow
             ? `${game?.name ?? contestRow.game} · pool ${contestRow.pool_tier} · contest-linked Arena feed`
-            : 'Pick a game — the main panel is a Three.js sim feed (demo). Matchmaking stays a stub.'
+            : 'Pick a game — the main panel is a 3D Simulation Layer feed (demo). Matchmaking stays a stub.'
         }
         action={
           <div className="flex flex-wrap gap-2">

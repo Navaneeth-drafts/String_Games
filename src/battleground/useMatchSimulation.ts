@@ -101,7 +101,9 @@ export function howToPlayLines(kind: BattlegroundKind, gameLabel: string): strin
       '**GridWorld**: checkerboard **cells**, **perimeter walls**, **green / red goal cubes**, and cube agents on a discrete grid (Unity-style top-down framing).',
     ],
     'push-block': [
-      '**Push Block**: walled arena, **large brown block** (scaled like Unity’s `block_scale`), **green goal** zone — agents orbit the crate.',
+      '**Push Block**: competitive 1v1 — each match receives a **cryptographic seed** that determines **block mass** (0.5–5.0 kg), **obstacle layout**, **block start**, and **target zone** positions.',
+      'Block mass is included as an **observation** — agents must **learn to adapt push force** at runtime. Training on a single mass leads to failure on heavier blocks.',
+      'Win by pushing your block into the green target zone first (**+5.0 reward**). Opponent receives **-2.0** when you win.',
     ],
     'wall-jump': [
       '**Wall Jump**: tall **gray wall**, stacked **platforms**, **green goal ledge** with marker — climb / jump metaphor.',

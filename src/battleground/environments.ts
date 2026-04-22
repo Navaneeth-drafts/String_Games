@@ -21,6 +21,11 @@ export type EnvRefs = {
   pyramidSwitch: THREE.Mesh | null
   /** GridWorld: half-extent in cells (integer grid). */
   gridHalf: number
+  /** Soccer ball velocity (physics-driven). */
+  ballVx: number
+  ballVz: number
+  /** Previous tick time for delta-time calculation. */
+  prevT: number
 }
 
 export function createRefs(): EnvRefs {
@@ -42,6 +47,9 @@ export function createRefs(): EnvRefs {
     laserBeam: null,
     pyramidSwitch: null,
     gridHalf: 4,
+    ballVx: 0,
+    ballVz: 0,
+    prevT: 0,
   }
 }
 
@@ -256,14 +264,38 @@ export function setupEnvironment(kind: BattlegroundKind, scene: THREE.Scene, gro
     case 'push-block': {
       setGround(16, 16, 0xa8b0bc, 0.91)
       addPerimeterWalls(scene, refs, 7.5, 7.5, 0.65, 0.28)
+      // Main block (crate) — sized to suggest variable mass
       refs.crate = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.95, 1.6), stdMat(0x8d6e63, { roughness: 0.72 }))
       refs.crate.position.set(0, 0.48, 0)
       refs.crate.castShadow = true
       push(refs.crate)
+      // Target zone (green goal strip)
       refs.goalStrip = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 2.6), stdMat(0x66bb6a, { emissive: 0x2e7d32, emissiveIntensity: 0.55 }))
       refs.goalStrip.rotation.x = -Math.PI / 2
       refs.goalStrip.position.set(4.8, 0.04, 0)
       push(refs.goalStrip)
+      // 3 seed-randomized obstacles (dark gray cubes)
+      const obsMat = stdMat(0x546e7a, { roughness: 0.85, metalness: 0.12 })
+      const obsPositions = [
+        [-2.5, 0.4, 2.0],
+        [1.5, 0.4, -2.8],
+        [-3.2, 0.4, -1.5],
+      ]
+      obsPositions.forEach(([ox, oy, oz]) => {
+        const obs = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.8, 0.85), obsMat)
+        obs.position.set(ox, oy, oz)
+        obs.castShadow = true
+        obs.receiveShadow = true
+        push(obs)
+        refs.walls.push(obs) // reuse walls array for obstacle refs
+      })
+      // Mass indicator: small tinted sphere on top of block
+      const massIndicator = new THREE.Mesh(
+        new THREE.SphereGeometry(0.18, 12, 8),
+        stdMat(0xffab40, { emissive: 0xff6f00, emissiveIntensity: 0.45 }),
+      )
+      massIndicator.position.set(0, 1.05, 0)
+      push(massIndicator)
       resetAgentCube(agents, 0.36, 0.36)
       agents.forEach((a, i) => ((a.material as THREE.MeshStandardMaterial).color.setHex(i % 2 ? 0x5c6bc0 : 0x7e57c2)))
       break
@@ -567,33 +599,162 @@ export function tickEnvironment(kind: BattlegroundKind, t: number, agents: THREE
   }
 
   if (kind === 'soccer-twos') {
-    const bx = Math.sin(t * 0.5) * 5.5
-    const bz = Math.cos(t * 0.44) * 3.2
-    if (refs.ball) refs.ball.position.set(bx, 0.46 + Math.sin(t * 3) * 0.03, bz)
+    const dt = refs.prevT > 0 ? Math.min(t - refs.prevT, 0.05) : 0
+    refs.prevT = t
+
     const half = Math.ceil(agents.length / 2)
+    const bx = refs.ball ? refs.ball.position.x : 0
+    const bz = refs.ball ? refs.ball.position.z : 0
+
+    // Agent AI: patrol pattern blended with ball-chasing
     agents.forEach((a, i) => {
       const team = i < half ? 1 : -1
-      const ang = (i / agents.length) * Math.PI * 2 + t * 0.36
-      const r = 3.1 + (i % 2) * 0.95
-      a.position.set(bx + Math.cos(ang) * r * team, 0.22, bz + Math.sin(ang) * r * 0.82)
-      a.lookAt(bx, 0.35, bz)
+      const idx = i < half ? i : i - half
+      const orbitSpeed = 0.35 + idx * 0.08
+      const homeX = team * 3.5
+      const patrolX = homeX + Math.sin(t * orbitSpeed + idx * 2.1) * 4.0
+      const patrolZ = Math.cos(t * orbitSpeed * 0.85 + idx * 1.7) * 5.0
+      const dxB = bx - a.position.x
+      const dzB = bz - a.position.z
+      const distB = Math.sqrt(dxB * dxB + dzB * dzB)
+      const chase = Math.min(0.65, 2.5 / (distB + 1))
+      const tgtX = patrolX * (1 - chase) + bx * chase
+      const tgtZ = patrolZ * (1 - chase) + bz * chase
+      const mdx = tgtX - a.position.x
+      const mdz = tgtZ - a.position.z
+      const mD = Math.sqrt(mdx * mdx + mdz * mdz)
+      if (mD > 0.01 && dt > 0) {
+        const step = Math.min(3.2 * dt, mD)
+        a.position.x += (mdx / mD) * step
+        a.position.z += (mdz / mD) * step
+      }
+      a.position.y = 0.22
+      if (refs.ball) a.lookAt(refs.ball.position.x, 0.35, refs.ball.position.z)
     })
+
+    // Ball physics
+    if (refs.ball && dt > 0) {
+      const BALL_R = 0.44
+      const AGENT_R = 0.38
+      const KICK_DIST = BALL_R + AGENT_R + 0.06
+      agents.forEach((a) => {
+        const dx = refs.ball!.position.x - a.position.x
+        const dz = refs.ball!.position.z - a.position.z
+        const dist = Math.sqrt(dx * dx + dz * dz)
+        if (dist < KICK_DIST && dist > 0.001) {
+          const nx = dx / dist
+          const nz = dz / dist
+          const kick = 5.0 + Math.random() * 3.0
+          refs.ballVx += nx * kick
+          refs.ballVz += nz * kick
+          const pen = KICK_DIST - dist
+          refs.ball!.position.x += nx * pen * 0.6
+          refs.ball!.position.z += nz * pen * 0.6
+        }
+      })
+      refs.ball.position.x += refs.ballVx * dt
+      refs.ball.position.z += refs.ballVz * dt
+      const friction = Math.pow(0.96, dt * 60)
+      refs.ballVx *= friction
+      refs.ballVz *= friction
+      const spd = Math.sqrt(refs.ballVx * refs.ballVx + refs.ballVz * refs.ballVz)
+      if (spd < 0.04) { refs.ballVx = 0; refs.ballVz = 0 }
+      const bndX = 10.5, bndZ = 6.8
+      if (refs.ball.position.x > bndX) { refs.ball.position.x = bndX; refs.ballVx *= -0.5 }
+      if (refs.ball.position.x < -bndX) { refs.ball.position.x = -bndX; refs.ballVx *= -0.5 }
+      if (refs.ball.position.z > bndZ) { refs.ball.position.z = bndZ; refs.ballVz *= -0.5 }
+      if (refs.ball.position.z < -bndZ) { refs.ball.position.z = -bndZ; refs.ballVz *= -0.5 }
+      refs.ball.position.y = 0.46 + spd * 0.005
+      // Goal reset: ball enters goal zone → reset to center
+      if (Math.abs(refs.ball.position.x) > 10.2 && Math.abs(refs.ball.position.z) < 1.6) {
+        refs.ball.position.set(0, 0.46, 0)
+        refs.ballVx = 0
+        refs.ballVz = 0
+      }
+      if (refs.ball.children[0]) {
+        refs.ball.children[0].rotation.x += refs.ballVz * dt * 2
+        refs.ball.children[0].rotation.z -= refs.ballVx * dt * 2
+      }
+    }
     return
   }
 
   if (kind === 'strikers-vs-goalie') {
-    const bx = Math.sin(t * 0.62) * 2.4
-    const bz = 0.8 + Math.cos(t * 0.48) * 1.4
-    if (refs.ball) refs.ball.position.set(bx, 0.46 + Math.sin(t * 2.8) * 0.02, bz)
+    const dt = refs.prevT > 0 ? Math.min(t - refs.prevT, 0.05) : 0
+    refs.prevT = t
+
+    const bx = refs.ball ? refs.ball.position.x : 0
+    const bz = refs.ball ? refs.ball.position.z : 0
+
+    // Agent AI: strikers chase ball, goalie patrols goal line
     agents.forEach((a, i) => {
       if (i === agents.length - 1) {
-        a.position.set(Math.sin(t * 0.4) * 1.0, 0.575, -3.85)
-        a.lookAt(bx, 0.4, bz)
+        // Goalie: patrol goal line, react to ball z-position
+        const goalZ = bz * 0.4 + Math.sin(t * 0.5) * 0.6
+        const gdz = goalZ - a.position.z
+        if (Math.abs(gdz) > 0.05 && dt > 0) a.position.z += Math.sign(gdz) * Math.min(2.0 * dt, Math.abs(gdz))
+        a.position.set(-7.8, 0.575, a.position.z)
+        if (refs.ball) a.lookAt(refs.ball.position.x, 0.4, refs.ball.position.z)
       } else {
-        a.position.set(bx + Math.cos(t * 1.2 + i) * 1.8, 0.19, bz + 1.1)
+        // Strikers: chase ball with offset
+        const chaseDx = bx - a.position.x
+        const chaseDz = bz - a.position.z
+        const chaseDist = Math.sqrt(chaseDx * chaseDx + chaseDz * chaseDz)
+        if (chaseDist > 0.1 && dt > 0) {
+          const spd = 2.8 + i * 0.3
+          const step = Math.min(spd * dt, chaseDist)
+          a.position.x += (chaseDx / chaseDist) * step
+          a.position.z += (chaseDz / chaseDist) * step + Math.sin(t * 1.5 + i) * 0.02
+        }
+        a.position.y = 0.19
         a.lookAt(-9.1, 0.55, 0)
       }
     })
+
+    // Ball physics (same system as soccer-twos)
+    if (refs.ball && dt > 0) {
+      const BALL_R = 0.44
+      const AGENT_R = 0.38
+      const KICK_DIST = BALL_R + AGENT_R + 0.06
+      agents.forEach((a) => {
+        const dx = refs.ball!.position.x - a.position.x
+        const dz = refs.ball!.position.z - a.position.z
+        const dist = Math.sqrt(dx * dx + dz * dz)
+        if (dist < KICK_DIST && dist > 0.001) {
+          const nx = dx / dist
+          const nz = dz / dist
+          const kick = 4.5 + Math.random() * 2.5
+          refs.ballVx += nx * kick
+          refs.ballVz += nz * kick
+          const pen = KICK_DIST - dist
+          refs.ball!.position.x += nx * pen * 0.6
+          refs.ball!.position.z += nz * pen * 0.6
+        }
+      })
+      refs.ball.position.x += refs.ballVx * dt
+      refs.ball.position.z += refs.ballVz * dt
+      const friction = Math.pow(0.96, dt * 60)
+      refs.ballVx *= friction
+      refs.ballVz *= friction
+      const spd = Math.sqrt(refs.ballVx * refs.ballVx + refs.ballVz * refs.ballVz)
+      if (spd < 0.04) { refs.ballVx = 0; refs.ballVz = 0 }
+      const bndX = 8.8, bndZ = 5.8
+      if (refs.ball.position.x > bndX) { refs.ball.position.x = bndX; refs.ballVx *= -0.5 }
+      if (refs.ball.position.x < -bndX) { refs.ball.position.x = -bndX; refs.ballVx *= -0.5 }
+      if (refs.ball.position.z > bndZ) { refs.ball.position.z = bndZ; refs.ballVz *= -0.5 }
+      if (refs.ball.position.z < -bndZ) { refs.ball.position.z = -bndZ; refs.ballVz *= -0.5 }
+      refs.ball.position.y = 0.46 + spd * 0.005
+      // Goal scored: reset ball to center
+      if (refs.ball.position.x < -8.5 && Math.abs(refs.ball.position.z) < 1.8) {
+        refs.ball.position.set(0, 0.46, 1.5)
+        refs.ballVx = 0
+        refs.ballVz = 0
+      }
+      if (refs.ball.children[0]) {
+        refs.ball.children[0].rotation.x += refs.ballVz * dt * 2
+        refs.ball.children[0].rotation.z -= refs.ballVx * dt * 2
+      }
+    }
     return
   }
 

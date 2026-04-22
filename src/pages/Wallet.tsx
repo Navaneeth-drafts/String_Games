@@ -9,7 +9,7 @@ import { ProgressBar } from '../components/ProgressBar'
 import { useWalletBalance } from '../hooks/useWalletBalance'
 import { getGameById } from '../data/games'
 
-const DEMO_CLAIM_LABEL = '50,000'
+const DEMO_CLAIM_LABEL = '250,000'
 
 /** Illustrative 7-day split by String Agents environment (UI until wallet analytics API exists). */
 const WEEKLY_EARNINGS_ROWS: { gameId: string; pct: number; netCr: number }[] = [

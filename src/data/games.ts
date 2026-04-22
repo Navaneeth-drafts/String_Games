@@ -36,8 +36,8 @@ export const GAMES = [
   {
     id: 'push-block',
     name: 'Push Block',
-    tagline: 'Push goal blocks into targets',
-    blurb: 'Continuous control pushing task. Teaches contact-rich manipulation and shaping-friendly rewards.',
+    tagline: 'Variable-weight blocks · seed-based arenas · agent vs agent',
+    blurb: 'Competitive pushing: each match seeds a unique arena with randomized block mass (0.5–5.0 kg), obstacle layout, and target position. Agents must LEARN to adapt push force at runtime — training on a single mass will fail against variable opponents.',
     difficulty: 'Standard',
     rewardPool: 'Contests live',
     agentsLive: 9400,

@@ -87,7 +87,7 @@ export function ContestBattle() {
               </div>
               <div>
                 <div className="text-xs text-fg-soft">Environment</div>
-                <div className="text-fg">{kind.replace(/-/g, ' ')} (Three.js)</div>
+                <div className="text-fg">{kind.replace(/-/g, ' ')} (3D Simulation Layer)</div>
               </div>
             </div>
             <p className="mt-3 text-xs text-fg-soft">
